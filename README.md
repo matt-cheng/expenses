@@ -42,14 +42,17 @@ This is a one-time tool used to connect each bank account to Plaid and generate 
 2. Go to **Team Settings → Keys** and copy your `client_id` and `production` secret
 3. Go to [script.google.com](https://script.google.com) → **New project**
 4. Paste the contents of `plaid-link-appscript.gs`
-5. Fill in your credentials at the top:
-   ```javascript
-   var PLAID_CLIENT_ID = 'your_client_id';
-   var PLAID_SECRET    = 'your_production_secret';
-   var PLAID_ENV       = 'production';
-   ```
-6. Deploy as **Web App** → Execute as Me → Anyone can access
-7. Open the web app URL in **Chrome** (must be Chrome, not Firefox)
+5. Go to **Project Settings (⚙️) → Script properties** and add:
+
+   | Property | Value |
+   |---|---|
+   | `PLAID_CLIENT_ID` | your client_id |
+   | `PLAID_SECRET` | your production secret |
+   | `PLAID_ENV` | `production` |
+
+   Never paste secrets into the code — the code lives in a public repo.
+6. Deploy as **Web App** → Execute as **Me** → Who has access: **Only myself**
+7. Open the web app URL in **Chrome** (must be Chrome, not Firefox), signed in to your Google account
 8. Enter a nickname for each bank (e.g. "Chase") → click **Connect a Bank**
 9. Log into each institution in the Plaid window that opens
 10. Repeat for every bank — each gives you one access token
@@ -63,22 +66,21 @@ This is the main backend that runs daily to pull transactions and handles commut
 
 1. Open your Google Sheet → **Extensions → Apps Script**
 2. Paste the contents of `plaid-sync.gs`
-3. Fill in credentials and config at the top:
-   ```javascript
-   var PLAID_CLIENT_ID = 'your_client_id';
-   var PLAID_SECRET    = 'your_production_secret';
-   var PLAID_ENV       = 'production';
-   var SHEET_NAME      = 'YOUR_SHEET_NAME';
-   var SPREADSHEET_ID  = 'your_spreadsheet_id'; // from Google Sheet URL
-   ```
-4. Paste your access tokens from Step 1:
-   ```javascript
-   const ACCESS_TOKENS = [
-     'access-production-xxx', // Chase
-     'access-production-xxx', // Capital One
-     'access-production-xxx', // SoFi
-   ];
-   ```
+3. Go to **Project Settings (⚙️) → Script properties** and add:
+
+   | Property | Value |
+   |---|---|
+   | `PLAID_CLIENT_ID` | your client_id |
+   | `PLAID_SECRET` | your production secret |
+   | `PLAID_ENV` | `production` |
+   | `SPREADSHEET_ID` | from the Google Sheet URL |
+   | `SHEET_NAME` | tab for synced transactions |
+   | `COMMUTE_SHEET_NAME` | tab for commute logs (default `Drive Time`) |
+   | `ACCESS_TOKENS` | JSON array from Step 1, e.g. `["access-production-xxx","access-production-yyy"]` |
+   | `APP_KEY` | a long random passphrase (16+ characters) — the iPhone app sends it with every request |
+
+   The web app refuses every request until `APP_KEY` is set.
+4. Keep the access tokens in the same order as the arrays below
 5. Update payment types and account names to match token order:
    ```javascript
    const TOKEN_PAYMENT_TYPES = ['Credit', 'Credit', 'Checking'];
@@ -98,8 +100,8 @@ This is the main backend that runs daily to pull transactions and handles commut
 2. Enable GitHub Pages: **Settings → Pages → Branch: main → Save**
 3. Open `https://yourusername.github.io/expenses/expense-tracker.html` in **Safari on iPhone**
 4. Tap **Share → Add to Home Screen**
-5. Open the app → tap ⚙️ (top right) → paste your Apps Script URL from Step 2 → tap Save
-6. Do the same for the Commute tab settings — use the same Apps Script URL
+5. Open the app → tap ⚙️ (top right) → paste your Apps Script URL from Step 2 and your `APP_KEY` → tap Save
+6. Do the same for the Commute tab settings — use the same Apps Script URL and key
 
 ---
 
@@ -162,4 +164,6 @@ NOTE: You should use your own google sheet structure
 - Plaid skips **pending transactions** to avoid duplicates — charges appear 1-3 days after posting
 - Transaction IDs prevent duplicate entries on daily sync — you can hide this column
 - **Regenerate your Plaid secret** if you ever share it accidentally — Plaid Dashboard → Team Settings → Keys → Regenerate
-- The Plaid Link app script (`plaid-link-appscript.gs`) only needs to be run once per bank. After getting your tokens you can leave it deployed or delete it.
+- The Plaid Link app script (`plaid-link-appscript.gs`) only needs to be run once per bank. After getting your tokens, archive its deployment (**Deploy → Manage deployments → Archive**).
+- Anyone who has both the `/exec` URL and the `APP_KEY` can write to your sheet. If either leaks, change `APP_KEY` in Script properties and in the app's settings.
+- Text written to the sheet that starts with `=`, `+`, `-` or `@` is stored as plain text, never as a formula.

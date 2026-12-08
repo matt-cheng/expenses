@@ -1,22 +1,23 @@
 // ============================================================
 // PLAID → GOOGLE SHEETS AUTO SYNC
 // ============================================================
-// Credentials are stored securely in Apps Script Properties.
-// Run setupCredentials() once to save them, then delete it.
+// Secrets are NOT stored in this file. Set them once in
+// Apps Script → Project Settings (⚙️) → Script properties:
+//
+//   PLAID_CLIENT_ID     your Plaid client_id
+//   PLAID_SECRET        your Plaid production secret
+//   PLAID_ENV           production            (optional, default production)
+//   SPREADSHEET_ID      ID from the Google Sheet URL
+//   SHEET_NAME          tab for synced transactions
+//   COMMUTE_SHEET_NAME  tab for commute logs  (optional, default "Drive Time")
+//   ACCESS_TOKENS       JSON array, e.g. ["access-production-…","access-production-…"]
+//   APP_KEY             long random passphrase; the web app must send it
+//
+// The web app (doGet) refuses every request until APP_KEY is set.
 // ============================================================
 
 // ============================================================
-// ACCESS TOKENS — order must match TOKEN_PAYMENT_TYPES and
-// TOKEN_ACCOUNT_NAMES arrays below
-// ============================================================
-const ACCESS_TOKENS = [
-  'Bank-1-Access-token', // Bank/Credit Card #1
-  'Bank-2-Access-token', // Bank/Credit Card #2
-  'Bank-3-Access-token', // Bank/Credit Card #3
-];
-
-// ============================================================
-// PAYMENT TYPES — same order as ACCESS_TOKENS
+// PAYMENT TYPES — same order as the ACCESS_TOKENS property
 // ============================================================
 const TOKEN_PAYMENT_TYPES = [
   'Credit',    // Credit Card Account (ie Chase, Capital One, Amex, etc)
@@ -25,7 +26,7 @@ const TOKEN_PAYMENT_TYPES = [
 ];
 
 // ============================================================
-// ACCOUNT NAMES — same order as ACCESS_TOKENS
+// ACCOUNT NAMES — same order as the ACCESS_TOKENS property
 // ============================================================
 const TOKEN_ACCOUNT_NAMES = [
   'Credit',    // Credit Card Account Name (ie Chase, Capital One, Amex, etc)
@@ -34,27 +35,32 @@ const TOKEN_ACCOUNT_NAMES = [
 ];
 
 // ============================================================
-// GET CONFIG — reads from top-level variables above
+// GET CONFIG — reads from Script Properties
 // ============================================================
 function getConfig() {
+  const p = PropertiesService.getScriptProperties();
   return {
-    PLAID_CLIENT_ID: PLAID_CLIENT_ID,
-    PLAID_SECRET:    PLAID_SECRET,
-    PLAID_ENV:       PLAID_ENV || 'production',
-    SHEET_NAME:      SHEET_NAME,
-    SPREADSHEET_ID:  SPREADSHEET_ID,
+    PLAID_CLIENT_ID:    p.getProperty('PLAID_CLIENT_ID'),
+    PLAID_SECRET:       p.getProperty('PLAID_SECRET'),
+    PLAID_ENV:          p.getProperty('PLAID_ENV') || 'production',
+    SHEET_NAME:         p.getProperty('SHEET_NAME'),
+    SPREADSHEET_ID:     p.getProperty('SPREADSHEET_ID'),
+    COMMUTE_SHEET_NAME: p.getProperty('COMMUTE_SHEET_NAME') || 'Drive Time',
+    APP_KEY:            p.getProperty('APP_KEY'),
   };
 }
 
-// ============================================================
-// CREDENTIALS — fill in your values here
-// ============================================================
-var PLAID_CLIENT_ID = 'YOUR_PLAID_CLIENT_ID';
-var PLAID_SECRET    = 'YOUR_PRODUCTION_SECRET';   // paste your production secret
-var PLAID_ENV       = 'production';
-var SHEET_NAME      = 'YOUR_GOOGLE_SHEET_NAME';
-var SPREADSHEET_ID  = 'YOUR_SPREADSHEET_ID';      // paste your spreadsheet ID
-
+function getAccessTokens() {
+  const raw = PropertiesService.getScriptProperties().getProperty('ACCESS_TOKENS');
+  if (!raw) return [];
+  try {
+    const tokens = JSON.parse(raw);
+    return Array.isArray(tokens) ? tokens.filter(Boolean) : [];
+  } catch (e) {
+    Logger.log('ACCESS_TOKENS property is not a valid JSON array.');
+    return [];
+  }
+}
 
 // ============================================================
 // CATEGORY MAPPING — Plaid personal_finance_category → Your categories
@@ -137,6 +143,16 @@ function formatDate(plaidDate) {
   return parseInt(parts[1]) + '/' + parseInt(parts[2]) + '/' + parts[0];
 }
 
+// Text that starts with = + - @ (or a tab/CR) would be stored as a live
+// formula, which could pull or leak sheet data. Prefix it with ' so Sheets
+// keeps it as plain text. Numbers and dates are left as they are.
+function safeCell(value, maxLen) {
+  if (typeof value !== 'string') return value;
+  let s = value.slice(0, maxLen || 200);
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return s;
+}
+
 function plaidRequest(endpoint, payload) {
   const config = getConfig();
   const url = `https://${config.PLAID_ENV}.plaid.com${endpoint}`;
@@ -179,7 +195,7 @@ function writeRows(sheet, newRows) {
   newRows.sort((a, b) => new Date(a[0]) - new Date(b[0]));
   let nextRow = getNextRow(sheet);
   for (const row of newRows) {
-    sheet.getRange(nextRow, 1, 1, 12).setValues([row]);
+    sheet.getRange(nextRow, 1, 1, 12).setValues([row.map(v => safeCell(v))]);
     if (nextRow > 2) {
       sheet.getRange(nextRow - 1, 2, 1, 3).copyTo(
         sheet.getRange(nextRow, 2, 1, 3)
@@ -216,8 +232,9 @@ function buildRow(tx, tokenIndex) {
 // MAIN DAILY SYNC — runs automatically each morning
 // ============================================================
 function syncTransactions() {
-  if (ACCESS_TOKENS.length === 0) {
-    Logger.log('No access tokens configured.');
+  const tokens = getAccessTokens();
+  if (tokens.length === 0) {
+    Logger.log('No access tokens configured (ACCESS_TOKENS script property).');
     return;
   }
 
@@ -234,8 +251,8 @@ function syncTransactions() {
   startDate.setDate(startDate.getDate() - 2);
   const fmt = d => d.toISOString().split('T')[0];
 
-  for (let tokenIndex = 0; tokenIndex < ACCESS_TOKENS.length; tokenIndex++) {
-    const token = ACCESS_TOKENS[tokenIndex];
+  for (let tokenIndex = 0; tokenIndex < tokens.length; tokenIndex++) {
+    const token = tokens[tokenIndex];
     try {
       const data = plaidRequest('/transactions/get', {
         access_token: token,
@@ -270,8 +287,9 @@ function syncDateRange() {
   const START_DATE = '2025-02-01';
   const END_DATE   = '2025-04-30';
 
-  if (ACCESS_TOKENS.length === 0) {
-    Logger.log('No access tokens configured.');
+  const tokens = getAccessTokens();
+  if (tokens.length === 0) {
+    Logger.log('No access tokens configured (ACCESS_TOKENS script property).');
     return;
   }
 
@@ -283,8 +301,8 @@ function syncDateRange() {
   const existingIds = getExistingTransactionIds(sheet);
   const newRows     = [];
 
-  for (let tokenIndex = 0; tokenIndex < ACCESS_TOKENS.length; tokenIndex++) {
-    const token = ACCESS_TOKENS[tokenIndex];
+  for (let tokenIndex = 0; tokenIndex < tokens.length; tokenIndex++) {
+    const token = tokens[tokenIndex];
     try {
       let offset = 0;
       while (true) {
@@ -307,7 +325,7 @@ function syncDateRange() {
         }
 
         offset += data.transactions.length;
-        if (offset >= data.total_transactions) break;
+        if (data.transactions.length === 0 || offset >= data.total_transactions) break;
       }
     } catch (e) {
       Logger.log(`Exception: ${e.toString()}`);
@@ -321,7 +339,8 @@ function syncDateRange() {
 // DEBUG — check what categories Plaid is sending
 // ============================================================
 function debugCategories() {
-  const token = ACCESS_TOKENS[0];
+  const token = getAccessTokens()[0];
+  if (!token) { Logger.log('No access tokens configured.'); return; }
   const today = new Date().toISOString().split('T')[0];
   const week  = new Date(Date.now() - 7*24*60*60*1000).toISOString().split('T')[0];
   const data  = plaidRequest('/transactions/get', {
@@ -353,52 +372,72 @@ function createDailyTrigger() {
 }
 
 // ============================================================
-// COMMUTE TRACKER — logs to a separate sheet tab
+// WEB APP — commute logging (requires APP_KEY)
 // ============================================================
-function doGet(e) {
-  const action = e && e.parameter && e.parameter.action;
+function jsonOut(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
 
-  if (action === 'log_commute') {
-    return logCommute(e.parameter);
+// Compares every character so the time taken doesn't reveal how much matched.
+function keysMatch(given, expected) {
+  if (typeof given !== 'string' || typeof expected !== 'string') return false;
+  if (given.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) {
+    diff |= given.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function doGet(e) {
+  const params = (e && e.parameter) || {};
+  const expected = getConfig().APP_KEY;
+
+  // Fail closed: no key configured means no one gets in.
+  if (!expected || expected.length < 16 || !keysMatch(params.key, expected)) {
+    return jsonOut({ status: 'error', message: 'Unauthorized' });
   }
 
-  return ContentService
-    .createTextOutput(JSON.stringify({ status: 'error', message: 'Unknown action' }))
-    .setMimeType(ContentService.MimeType.JSON);
+  if (params.action === 'log_commute') {
+    return logCommute(params);
+  }
+
+  return jsonOut({ status: 'error', message: 'Unknown action' });
 }
 
 function logCommute(params) {
   try {
     const config = getConfig();
     const ss     = SpreadsheetApp.openById(config.SPREADSHEET_ID);
-    const sheet  = ss.getSheetByName('YOUR_GOOGLE_SHEET_NAME');
-    if (!sheet) {
-      return ContentService
-        .createTextOutput(JSON.stringify({ status: 'error', message: 'Drive Time sheet not found' }))
-        .setMimeType(ContentService.MimeType.JSON);
+    const sheet  = ss.getSheetByName(config.COMMUTE_SHEET_NAME);
+    if (!sheet) return jsonOut({ status: 'error', message: 'Commute sheet not found' });
+
+    const values = [params.day, params.timeLeave, params.etaArrive, params.actualArrive]
+      .map(v => safeCell(String(v || ''), 40));
+
+    // Serialize concurrent requests so two submissions can't take the same row.
+    const lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      // Find the next empty row based on column A
+      const lastRow = sheet.getLastRow();
+      let nextRow = lastRow + 1;
+      if (lastRow > 0) {
+        const colA = sheet.getRange(1, 1, lastRow).getValues();
+        for (let i = lastRow - 1; i >= 0; i--) {
+          if (colA[i][0] !== '') { nextRow = i + 2; break; }
+        }
+      }
+      sheet.getRange(nextRow, 1, 1, 4).setValues([values]);
+    } finally {
+      lock.releaseLock();
     }
 
-    // Find the next empty row based on column A
-    const lastRow = sheet.getLastRow();
-    let nextRow = lastRow + 1;
-    const colA = sheet.getRange(1, 1, lastRow).getValues();
-    for (let i = lastRow - 1; i >= 0; i--) {
-      if (colA[i][0] !== '') { nextRow = i + 2; break; }
-    }
-
-    sheet.getRange(nextRow, 1, 1, 4).setValues([[
-      params.day,
-      params.timeLeave,
-      params.etaArrive,
-      params.actualArrive
-    ]]);
-
-    return ContentService
-      .createTextOutput(JSON.stringify({ status: 'ok' }))
-      .setMimeType(ContentService.MimeType.JSON);
-  } catch(e) {
-    return ContentService
-      .createTextOutput(JSON.stringify({ status: 'error', message: e.toString() }))
-      .setMimeType(ContentService.MimeType.JSON);
+    return jsonOut({ status: 'ok' });
+  } catch (err) {
+    Logger.log('logCommute failed: ' + err);
+    return jsonOut({ status: 'error', message: 'Server error' });
   }
 }

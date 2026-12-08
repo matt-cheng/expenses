@@ -9,7 +9,7 @@
   <title>Tracker</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.56.0/dist/tabler-icons.min.css" integrity="sha384-zrWg72h8+LHxbZcvlITGMtJKerbwInyY5JticOxIB6bx919C3Hu2OfBjoDFECX0r" crossorigin="anonymous" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
@@ -154,6 +154,10 @@
           <input class="url-input" id="expenseUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
           <button class="save-btn" onclick="saveUrl('expense')">Save</button>
         </div>
+        <label class="settings-label" style="margin-top:10px">App key</label>
+        <div class="url-row">
+          <input class="url-input" id="expenseKey" type="password" autocomplete="off" placeholder="APP_KEY from Script properties" />
+        </div>
       </div>
 
       <div class="form-card">
@@ -262,6 +266,10 @@
           <input class="url-input" id="commuteUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
           <button class="save-btn" onclick="saveUrl('commute')">Save</button>
         </div>
+        <label class="settings-label" style="margin-top:10px">App key</label>
+        <div class="url-row">
+          <input class="url-input" id="commuteKey" type="password" autocomplete="off" placeholder="APP_KEY from Script properties" />
+        </div>
       </div>
 
       <div class="form-card">
@@ -330,6 +338,10 @@
     if (savedExpense) document.getElementById('expenseUrl').value = savedExpense;
     const savedCommute = localStorage.getItem(COMMUTE_URL_KEY);
     if (savedCommute) document.getElementById('commuteUrl').value = savedCommute;
+    const savedExpenseKey = localStorage.getItem(EXPENSE_URL_KEY + '_appkey');
+    if (savedExpenseKey) document.getElementById('expenseKey').value = savedExpenseKey;
+    const savedCommuteKey = localStorage.getItem(COMMUTE_URL_KEY + '_appkey');
+    if (savedCommuteKey) document.getElementById('commuteKey').value = savedCommuteKey;
 
     const today = new Date();
     const y = today.getFullYear();
@@ -381,8 +393,11 @@
     const input = document.getElementById(type === 'expense' ? 'expenseUrl' : 'commuteUrl');
     const url = input.value.trim();
     if (!url) { showToast('Paste your Apps Script URL first', 'error'); return; }
+    if (!url.startsWith('https://script.google.com/')) { showToast('Use your script.google.com URL', 'error'); return; }
+    const appKey = document.getElementById(type === 'expense' ? 'expenseKey' : 'commuteKey').value.trim();
     localStorage.setItem(key, url);
-    showToast('✓ URL saved!');
+    localStorage.setItem(key + '_appkey', appKey);
+    showToast('✓ Settings saved!');
     document.getElementById(type === 'expense' ? 'settingsExpense' : 'settingsCommute').classList.remove('open');
   }
 
@@ -447,7 +462,7 @@
     btn.disabled = true;
     btn.innerHTML = '<div class="spinner"></div>&nbsp; Sending...';
 
-    const params = new URLSearchParams({ date, category: selectedCat, description: desc, where: where || '', cost: amount.toFixed(2), paymentType: selectedPay });
+    const params = new URLSearchParams({ key: localStorage.getItem(EXPENSE_URL_KEY + '_appkey') || '', date, category: selectedCat, description: desc, where: where || '', cost: amount.toFixed(2), paymentType: selectedPay });
 
     try {
       await fetch(url + '?' + params.toString(), { method: 'GET', mode: 'no-cors' });
@@ -478,6 +493,7 @@
     btn.innerHTML = '<div class="spinner"></div>&nbsp; Sending...';
 
     const params = new URLSearchParams({
+      key: localStorage.getItem(COMMUTE_URL_KEY + '_appkey') || '',
       action: 'log_commute',
       day: formatDate(day),
       timeLeave:    formatTime(timeLeave),
@@ -495,6 +511,10 @@
     btn.innerHTML = '<i class="ti ti-send"></i> Log Commute';
   }
 
+  function esc(s) {
+    return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  }
+
   // ── Recent: expense ──
   function addExpenseRecent(e) {
     const list = document.getElementById('expenseRecentList');
@@ -505,8 +525,8 @@
     div.innerHTML = `
       <div class="recent-icon"><i class="ti ${icon}"></i></div>
       <div class="recent-info">
-        <div class="recent-desc">${e.description}</div>
-        <div class="recent-meta">${e.date} · ${e.category} · ${e.where || '—'} · ${e.paymentType}</div>
+        <div class="recent-desc">${esc(e.description)}</div>
+        <div class="recent-meta">${esc(e.date)} · ${esc(e.category)} · ${esc(e.where || '—')} · ${esc(e.paymentType)}</div>
       </div>
       <div class="recent-amount">$${parseFloat(e.cost).toFixed(2)}</div>
     `;
@@ -522,10 +542,10 @@
     div.innerHTML = `
       <div class="recent-icon blue"><i class="ti ti-car"></i></div>
       <div class="recent-info">
-        <div class="recent-desc">${e.day}</div>
-        <div class="recent-meta">Left ${e.timeLeave} · ETA ${e.etaArrive}</div>
+        <div class="recent-desc">${esc(e.day)}</div>
+        <div class="recent-meta">Left ${esc(e.timeLeave)} · ETA ${esc(e.etaArrive)}</div>
       </div>
-      <div class="recent-time">${e.actualArrive}</div>
+      <div class="recent-time">${esc(e.actualArrive)}</div>
     `;
     list.insertBefore(div, list.firstChild);
   }
