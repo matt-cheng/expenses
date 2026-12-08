@@ -372,7 +372,7 @@ function createDailyTrigger() {
 }
 
 // ============================================================
-// WEB APP — commute logging (requires APP_KEY)
+// WEB APP — expense and commute logging (requires APP_KEY)
 // ============================================================
 function jsonOut(obj) {
   return ContentService
@@ -400,11 +400,60 @@ function doGet(e) {
     return jsonOut({ status: 'error', message: 'Unauthorized' });
   }
 
+  if (params.action === 'log_expense') {
+    return logExpense(params);
+  }
   if (params.action === 'log_commute') {
     return logCommute(params);
   }
 
   return jsonOut({ status: 'error', message: 'Unknown action' });
+}
+
+// Manual expense from the iPhone app → same tab and columns as Plaid rows.
+// Column K (transaction ID) stays blank, so the Plaid dedup ignores it.
+function logExpense(params) {
+  try {
+    const date = String(params.date || '');
+    if (!/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(date)) {
+      return jsonOut({ status: 'error', message: 'Invalid date' });
+    }
+    const cost = Number(params.cost);
+    if (!isFinite(cost) || cost <= 0 || cost > 100000) {
+      return jsonOut({ status: 'error', message: 'Invalid amount' });
+    }
+    const description = String(params.description || '').trim();
+    if (!description) return jsonOut({ status: 'error', message: 'Missing description' });
+
+    const config = getConfig();
+    const ss     = SpreadsheetApp.openById(config.SPREADSHEET_ID);
+    const sheet  = ss.getSheetByName(config.SHEET_NAME);
+    if (!sheet) return jsonOut({ status: 'error', message: 'Expense sheet not found' });
+
+    const row = [
+      date,                                              // A - Full Date
+      '', '', '', '',                                    // B,C,D - formulas, E - blank
+      safeCell(String(params.category || 'Misc'), 40),   // F - Category
+      safeCell(description, 200),                        // G - Expense Description
+      safeCell(String(params.where || ''), 100),         // H - Where
+      Math.round(cost * 100) / 100,                      // I - Cost
+      safeCell(String(params.paymentType || ''), 40),    // J - Payment Type
+      '',                                                // K - Transaction ID (Plaid only)
+      '',                                                // L - Account
+    ];
+
+    const lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      writeRows(sheet, [row]);   // also copies the B–D date formulas down
+    } finally {
+      lock.releaseLock();
+    }
+    return jsonOut({ status: 'ok' });
+  } catch (err) {
+    Logger.log('logExpense failed: ' + err);
+    return jsonOut({ status: 'error', message: 'Server error' });
+  }
 }
 
 function logCommute(params) {

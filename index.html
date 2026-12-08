@@ -447,6 +447,21 @@
     return `${h12}:${mm} ${ampm}`;
   }
 
+  // ── Send to Apps Script and read its reply ──
+  // Apps Script web apps allow cross-origin GETs, so the reply is readable
+  // and we only say "Logged" when the script says ok.
+  async function sendToSheet(url, params) {
+    let res;
+    try { res = await fetch(url + '?' + params.toString(), { method: 'GET', redirect: 'follow' }); }
+    catch { throw new Error('Connection error — check URL'); }
+    let data;
+    try { data = await res.json(); } catch { throw new Error('Unexpected reply — check the URL'); }
+    if (!data || data.status !== 'ok') {
+      const msg = data && data.message;
+      throw new Error(msg === 'Unauthorized' ? 'Wrong or missing app key' : (msg || 'Not saved'));
+    }
+  }
+
   // ── Submit expense ──
   async function submitExpense() {
     const url = localStorage.getItem(EXPENSE_URL_KEY) || document.getElementById('expenseUrl').value.trim();
@@ -462,16 +477,16 @@
     btn.disabled = true;
     btn.innerHTML = '<div class="spinner"></div>&nbsp; Sending...';
 
-    const params = new URLSearchParams({ key: localStorage.getItem(EXPENSE_URL_KEY + '_appkey') || '', date, category: selectedCat, description: desc, where: where || '', cost: amount.toFixed(2), paymentType: selectedPay });
+    const params = new URLSearchParams({ key: localStorage.getItem(EXPENSE_URL_KEY + '_appkey') || '', action: 'log_expense', date, category: selectedCat, description: desc, where: where || '', cost: amount.toFixed(2), paymentType: selectedPay });
 
     try {
-      await fetch(url + '?' + params.toString(), { method: 'GET', mode: 'no-cors' });
+      await sendToSheet(url, params);
       addExpenseRecent({ date, category: selectedCat, description: desc, where, cost: amount.toFixed(2), paymentType: selectedPay });
       showToast('✓ Logged to Google Sheets!');
       document.getElementById('amount').value = '';
       document.getElementById('description').value = '';
       document.getElementById('where').value = '';
-    } catch (e) { showToast('Connection error — check URL', 'error'); }
+    } catch (e) { showToast(e.message || 'Connection error — check URL', 'error'); }
 
     btn.disabled = false;
     btn.innerHTML = '<i class="ti ti-send"></i> Log Expense';
@@ -502,10 +517,10 @@
     });
 
     try {
-      await fetch(url + '?' + params.toString(), { method: 'GET', mode: 'no-cors' });
+      await sendToSheet(url, params);
       addCommuteRecent({ day: formatDate(day), timeLeave: formatTime(timeLeave), etaArrive: formatTime(etaArrive), actualArrive: formatTime(actualArrive) });
       showToast('✓ Commute logged!');
-    } catch (e) { showToast('Connection error — check URL', 'error'); }
+    } catch (e) { showToast(e.message || 'Connection error — check URL', 'error'); }
 
     btn.disabled = false;
     btn.innerHTML = '<i class="ti ti-send"></i> Log Commute';

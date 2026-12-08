@@ -79,7 +79,7 @@ This is the main backend that runs daily to pull transactions and handles commut
    | `ACCESS_TOKENS` | JSON array from Step 1, e.g. `["access-production-xxx","access-production-yyy"]` |
    | `APP_KEY` | a long random passphrase (16+ characters) — the iPhone app sends it with every request |
 
-   The web app refuses every request until `APP_KEY` is set.
+   The web app refuses every request until `APP_KEY` is set. It accepts two actions: `log_expense` (writes to `SHEET_NAME`, same columns as synced transactions, with Transaction ID left blank) and `log_commute` (writes to `COMMUTE_SHEET_NAME`).
 4. Keep the access tokens in the same order as the arrays below
 5. Update payment types and account names to match token order:
    ```javascript
@@ -102,6 +102,7 @@ This is the main backend that runs daily to pull transactions and handles commut
 4. Tap **Share → Add to Home Screen**
 5. Open the app → tap ⚙️ (top right) → paste your Apps Script URL from Step 2 and your `APP_KEY` → tap Save
 6. Do the same for the Commute tab settings — use the same Apps Script URL and key
+7. The app only shows "Logged" after the script confirms the row was written; otherwise it shows the reason (e.g. wrong app key)
 
 ---
 
